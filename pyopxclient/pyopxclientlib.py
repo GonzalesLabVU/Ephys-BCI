@@ -733,10 +733,10 @@ class PyOPXClient:
         result = self.opxclient_dll.OPX_GetNewTimestamps(byref(num_timestamps), byref(self.timestamp), byref(self.source_num_or_type), byref(self.channel), byref(self.unit))
 
         return result, NewTimestamps(num_timestamps = num_timestamps.value,
-                                        timestamp = [self.timestamp[n] for n in range(self.num_timestamps.value)],
-                                        source_num_or_type = [self.source_num_or_type[n] for n in range(self.num_timestamps.value)],
-                                        channel = [self.channel[n] for n in range(self.num_timestamps.value)],
-                                        unit = [self.unit[n] for n in range(self.num_timestamps.value)])
+                                        timestamp = [self.timestamp[n] for n in range(num_timestamps.value)],
+                                        source_num_or_type = [self.source_num_or_type[n] for n in range(num_timestamps.value)],
+                                        channel = [self.channel[n] for n in range(num_timestamps.value)],
+                                        unit = [self.unit[n] for n in range(num_timestamps.value)])
     
     def set_data_format(self, data_format):
         """

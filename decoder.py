@@ -1,82 +1,126 @@
-from pyopxclient import PyOPXClientAPI, OPX_ERROR_NOERROR
-import matplotlib.pyplot as plt
-import matplotlib.cm as cm
-import numpy as np
+import os
 import time
-from datetime import datetime
+from collections import deque
 
-SPIKE_TYPE = 1
+from pyopxclient import (PyOPXClientAPI,
+                         OPX_ERROR_NOERROR,
+                         OPX_ERROR_NOT_ALL_DATA_WAS_RETURNED,
+                         SPIKE_TYPE)
 
-def run():
-    # Initialize the API class
-    client = PyOPXClientAPI()
+# Folder containing OPXClient.dll / OPXClient64.dll, resolved relative to this file
+# so that the program will work regardless of which directory it is launched from
+DLL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin")
 
-    # Connect to OmniPlex Server, check for success
-    client.connect()
-    if not client.connected:
-        print ("Client isn't connected, exiting.\n")
-        print ("Error code: {}\n".format(client.last_result))
-        exit()
 
-    print ("Connected to OmniPlex Server\n")
+class FiringRateDecoder:
+    """
+    Reads spike timestamps from OmniPlex Server and reports one firing-rate value
+    per group
 
-    num_groups = int(input("Enter the number of groups: "))
-    groups = {}
-    for i in range(num_groups):
-        units = input("Enter the units for group {}, separated by commas: ".format(i+1)).split(',')
-        units = [int(unit) for unit in units]
-        groups[i+1] = units
+    A group's rate is the mean per-unit rate:
+        (spikes in window) / [(number of selected channel-unit pairs) * (window length in seconds)]
 
-    group_timestamps = {group: [] for group in range(1, num_groups+1)}
-    group_spike_densities = {group: [] for group in range(1, num_groups+1)}
+    ----------------------
+    Public Attributes
+    ----------------------
+    
+    groups:     dictionary that maps each group name to a list of (channel, unit) pairs
+    window_s:   length of the trailing window used to count spikes (default 0.5s)
+    """
 
-    global_parameters = client.get_global_parameters()
-    for source_id in global_parameters.source_ids:
-        source_name, _, _, _ = client.get_source_info(source_id)
-        if source_name == 'KBD':
-            keyboard_event_source = source_id
-            print ("Keyboard event source is {}".format(keyboard_event_source))
+    def __init__(self, groups, window_s=0.5):
+        self.groups = {name: list(pairs) for name, pairs in groups.items()}
+        self.window_s = float(window_s)
 
-    # Include all spike sources
-    source_ids = client.get_global_parameters().source_ids
+        self._pair_to_group = {}
+        for name, pairs in self.groups.items():
+            for pair in pairs:
+                if pair in self._pair_to_group:
+                    raise ValueError(f"Channel/unit pair {pair} is assigned to more than one group")
 
-    # Define the time slot duration in milliseconds
-    time_slot_duration = 1000
+                self._pair_to_group[pair] = name
 
-    try:
-        while True:
-            # Wait for new data for the duration of the time slot
-            # client.opx_wait(time_slot_duration)
-            # Get a new batch of client data
-            time.sleep(time_slot_duration/1000.0)
-            
-            new_data = client.get_new_data(timestamps_only=True)
-            
-            # Iterate over the new data
-            for i in range(new_data.num_timestamps):
-                unit = new_data.unit[i]
-                for group, units in groups.items():
-                    if unit in units:
-                        # Add the timestamp to the list for this group
-                        group_timestamps[group].append(new_data.timestamp[i])
-            
-            # Compute and print the spiking rate for each group
-            # print("group_timestamps: ", group_timestamps)
-            for group, timestamps in group_timestamps.items():
-                # Compute the duration of the time slot in seconds
-                duration = time_slot_duration / 1000.0
-                # Compute the spiking rate
-                print(groups[group])
-                spiking_rate = len(timestamps) / (len(groups[group]) * duration)
-                print ("Spiking rate for group {}: {} Hz".format(group, spiking_rate))
+        self._spikes = {name: deque() for name in self.groups}      # arrival times of spikes in the window
+        self._counts = {pair: 0 for pair in self._pair_to_group}    # total spikes seen per pair
+        self._spike_sources = set()
+        self._warned_codes = set()
+        self._client = None
 
-                group_spike_densities[group].append(spiking_rate)
+    def connect(self):
+        """Connect to OmniPlex Server and initialize spike sources"""
+        client = PyOPXClientAPI(opxclient_dll_path=DLL_DIR)
+        client.connect()
 
-            # Clear the timestamps for the next time slot
-            group_timestamps = {group: [] for group in range(1, num_groups+1)}
+        if not client.connected:
+            raise RuntimeError(f"Could not connect to OmniPlex Server (error code {client.last_result}). "
+                               "Make sure OmniPlex Server is running and acquiring data.")
 
-    except KeyboardInterrupt:
-        print ("\nExiting...")
+        self._client = client
 
-if __name__ == '__main__':
-    run()
+        # only include spike sources
+        for source_id in client.get_global_parameters().source_ids:
+            _, source_type, _, _ = client.get_source_info(source_id)
+
+            if source_type == SPIKE_TYPE:
+                self._spike_sources.add(source_id)
+
+        if not self._spike_sources:
+            raise RuntimeError("OmniPlex Server reported no spike sources")
+
+        self.discard_backlog()
+
+    def discard_backlog(self):
+        """Discard anything the server queued and empty the rate window"""
+        self._client.get_new_data(timestamps_only=True)
+
+        for tstamps in self._spikes.values():
+            tstamps.clear()
+
+    def update(self):
+        """Poll the server once and return {group: mean per-unit firing rate (Hz)}"""
+        now = time.monotonic()
+        data = self._client.get_new_data(timestamps_only=True)
+
+        code = self._client.last_result
+        if code not in (OPX_ERROR_NOERROR, OPX_ERROR_NOT_ALL_DATA_WAS_RETURNED) and code not in self._warned_codes:
+            self._warned_codes.add(code)
+            print(f"[WARNING] OmniPlex client returned error code {code}")
+
+        for n in range(data.num_timestamps):
+            if data.source_num_or_type[n] not in self._spike_sources:
+                continue
+
+            pair = (data.channel[n], data.unit[n])
+            group = self._pair_to_group.get(pair)
+
+            if group is not None:
+                self._spikes[group].append(now)
+                self._counts[pair] += 1
+
+        cutoff = now - self.window_s
+        rates = {}
+
+        for group, tstamps in self._spikes.items():
+            while tstamps and tstamps[0] < cutoff:
+                tstamps.popleft()
+
+            rates[group] = len(tstamps) / (len(self.groups[group]) * self.window_s)
+
+        return rates
+
+    def warmup(self, seconds=2.0):
+        """Poll for a few seconds and return {(channel, unit): spikes seen} to catch wrong channel/unit entries"""
+        end = time.monotonic() + seconds
+
+        while time.monotonic() < end:
+            self.update()
+            time.sleep(0.01)
+
+        return dict(self._counts)
+
+    def close(self):
+        """Close OmniPlex Server connection and reset resource states"""
+        if self._client is not None and self._client.connected:
+            self._client.disconnect()
+
+        self._client = None
