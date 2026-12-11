@@ -7,10 +7,25 @@
 # You are free to modify or share this file, provided that the above
 # copyright notice is kept intact.
 
-from ctypes import Structure, c_int32, c_double, c_uint8, c_uint32, c_uint16, c_int16, WinDLL, byref, c_char, c_int, c_uint, c_byte, c_ulonglong, c_ulong, c_bool, c_float
 import os
 import platform
 from collections import namedtuple
+from ctypes import (Structure,
+                    c_int32,
+                    c_double,
+                    c_uint8,
+                    c_uint32,
+                    c_uint16,
+                    c_int16,
+                    WinDLL,
+                    byref,
+                    c_char,
+                    c_int,
+                    c_byte,
+                    c_ulonglong,
+                    c_ulong,
+                    c_bool,
+                    c_float)
 
 # Temporary, TODO
 TS64 = 1
@@ -162,7 +177,7 @@ class PyOPXClient:
 
         try:
             self.opxclient_dll = WinDLL(self.opx_dll_file)
-        except (WindowsError):
+        except (OSError):
             print("Error: Can't load OPX Client DLL at: " + self.opx_dll_path)
 
     def init_client(self):

@@ -96,7 +96,7 @@ def run():
         print("Running BCI program (Press Q or Esc to quit)")
 
         last_ts = time.monotonic()
-        while not game.closed:
+        while game.active:
             group_rates = decoder.update()
             now_ts = time.monotonic()
 

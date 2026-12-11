@@ -1,7 +1,6 @@
 import tkinter as tk
 
 BAR_HEIGHT_PX = 24          # fixed cursor bar height
-BAR_WIDTH_FRACTION = 0.3    # cursor width as a fraction of the screen width
 GAIN = 0.25                 # screen heights per second at a relative difference of 1 (tune during live recording)
 
 
@@ -11,11 +10,28 @@ class Game:
     the firing rates of Group A and Group B
 
     Press Q or Escape (or close the window) to quit
+
+
+    ====== Public Attributes ======
+
+        active:             boolean flag used to control when the game is active
+        direction_sign:     signed value that indicates which direction Group A moves the cursor
+        root:               Tk root window object
+        canvas:             Tk canvas that fills the window and holds the cursor
+        width:              screen width (in pixels)
+        height:             screen height (in pixels)
+        y:                  vertical midline position of the cursor (in pixels)
+        cursor:             canvas ID of the cursor rectangle object
+
+    ====== Private Attributes ======
+
+        (none)
+
     """
 
     def __init__(self, group_direction):
         self.direction_sign = 1 if group_direction == "up" else -1      # +1 = up, -1 = down
-        self.closed = False
+        self.active = True
 
         self.root = tk.Tk()
         self.root.attributes("-fullscreen", True)
@@ -37,18 +53,14 @@ class Game:
         self.root.focus_force()
 
     def _request_quit(self, event=None):
-        """Flip flag to close the Tk window"""
-        self.closed = True
+        """Flip flag to stop the game"""
+        self.active = False
 
     def _draw(self):
         """Redraw the updated Tk window display"""
-        half_width = self.width * BAR_WIDTH_FRACTION / 2.0
-        center_x = self.width / 2.0
-
         self.canvas.coords(self.cursor,
-                           center_x - half_width, self.y - (BAR_HEIGHT_PX / 2.0),
-                           center_x + half_width, self.y + (BAR_HEIGHT_PX / 2.0)
-                           )
+                           0, self.y - (BAR_HEIGHT_PX / 2.0),
+                           self.width, self.y + (BAR_HEIGHT_PX / 2.0))
 
     def update(self, rate_a, rate_b, dt):
         """Move the bar for 'dt' seconds based on the group rates, then redraw the window"""
@@ -64,7 +76,7 @@ class Game:
             self.root.update_idletasks()
             self.root.update()
         except tk.TclError:     # window was destroyed
-            self.closed = True
+            self.active = False
 
     def close(self):
         """Close the Tk window"""

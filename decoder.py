@@ -1,6 +1,6 @@
-import os
 import time
 from collections import deque
+from pathlib import Path
 
 from pyopxclient import (PyOPXClientAPI,
                          OPX_ERROR_NOERROR,
@@ -9,23 +9,33 @@ from pyopxclient import (PyOPXClientAPI,
 
 # Folder containing OPXClient.dll / OPXClient64.dll, resolved relative to this file
 # so that the program will work regardless of which directory it is launched from
-DLL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin")
+DLL_DIR = Path(__file__).resolve().parent / "bin"
 
 
 class FiringRateDecoder:
     """
+
     Reads spike timestamps from OmniPlex Server and reports one firing-rate value
     per group
 
     A group's rate is the mean per-unit rate:
         (spikes in window) / [(number of selected channel-unit pairs) * (window length in seconds)]
 
-    ----------------------
-    Public Attributes
-    ----------------------
-    
-    groups:     dictionary that maps each group name to a list of (channel, unit) pairs
-    window_s:   length of the trailing window used to count spikes (default 0.5s)
+
+    ====== Public Attributes ======
+
+        groups:             dictionary that maps each group name to its list of (channel, unit) pairs
+        window_s:           length of the trailing window (in seconds) used to count spikes [default 0.5s]
+
+    ====== Private Attributes ======
+
+        _pair_to_group:     dictionary that maps each (channel, unit) pair to the name of its group
+        _spikes:            dictionary of deques holding the arrival times of each group's spikes inside the window
+        _counts:            dictionary of the total number of spikes seen for each (channel, unit) pair
+        _spike_sources:     set of the OmniPlex source IDs that are spike sources
+        _warned_codes:      set of client error codes that were already reported (each is only printed once)
+        _client:            PyOPXClientAPI instance
+
     """
 
     def __init__(self, groups, window_s=0.5):
@@ -48,7 +58,7 @@ class FiringRateDecoder:
 
     def connect(self):
         """Connect to OmniPlex Server and initialize spike sources"""
-        client = PyOPXClientAPI(opxclient_dll_path=DLL_DIR)
+        client = PyOPXClientAPI(opxclient_dll_path=str(DLL_DIR))
         client.connect()
 
         if not client.connected:
@@ -75,6 +85,13 @@ class FiringRateDecoder:
 
         for tstamps in self._spikes.values():
             tstamps.clear()
+
+    def sleep(self, ms):
+        """Wait up to 'ms' milliseconds, returning early if OmniPlex Server has new data"""
+        if self._client is None:
+            time.sleep(ms / 1000.0)
+        else:
+            self._client.opx_wait(int(ms))
 
     def update(self):
         """Poll the server once and return {group: mean per-unit firing rate (Hz)}"""
@@ -114,7 +131,7 @@ class FiringRateDecoder:
 
         while time.monotonic() < end:
             self.update()
-            time.sleep(0.01)
+            self.sleep(10)
 
         return dict(self._counts)
 
