@@ -1,6 +1,11 @@
 import sys
 import time
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 from decoder import FiringRateDecoder
 from game import Game
 
@@ -66,6 +71,25 @@ def prompt_direction():
         print("\tPlease enter 'up' or 'down'")
 
 
+def clear_console_input():
+    """Discard any keys already waiting in the console input buffer"""
+    while msvcrt and msvcrt.kbhit():
+        msvcrt.getwch()
+
+
+def console_quit_requested():
+    """Return True if 'Q' or 'Esc' was pressed in the console window"""
+    while msvcrt and msvcrt.kbhit():
+        key = msvcrt.getwch()
+
+        if key in ("\x00", "\xe0"):
+            msvcrt.getwch()
+        elif key.lower() == "q" or key == "\x1b":
+            return True
+
+    return False
+
+
 def run():
     """Top-level function"""
     groups = dict()
@@ -95,8 +119,10 @@ def run():
 
         print("Running BCI program (Press Q or Esc to quit)")
 
+        clear_console_input()
         last_ts = time.monotonic()
-        while game.active:
+
+        while game.active and not console_quit_requested():
             group_rates = decoder.update()
             now_ts = time.monotonic()
 
