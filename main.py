@@ -1,144 +1,112 @@
 import sys
 import time
 
-try:
-    import msvcrt
-except ImportError:
-    msvcrt = None
-
 from decoder import FiringRateDecoder
 from game import Game
+from gui import ControlWindow
 
 RATE_WINDOW_S = 0.5     # trailing window duration used to count spikes
 WARMUP_S = 2.0          # initial listen period used to catch wrong channel/unit entries
 LOOP_SLEEP_S = 0.02     # pause between decode/draw iterations
 
 
-def parse_pairs(text):
-    """Convert '3:1, 7:2' or '3/1, 7/2' into [(3, 1), (7, 2)])"""
-    pairs = []
-
-    for token in text.replace("/", ":").split(","):
-        token = token.strip()
-        if not token:
-            continue
-
-        channel_text, _, unit_text = token.partition(":")
-        channel, unit = int(channel_text), int(unit_text)
-
-        if channel < 0:
-            raise ValueError("channel numbers cannot be negative")
-        if unit < 1:
-            raise ValueError("unit numbers must be 1 or higher (0 means unsorted)")
-
-        pairs.append((channel, unit))
-
-    if not pairs:
-        raise ValueError("enter at least one channel:unit pair")
-
-    return list(dict.fromkeys(pairs))
+class Session:
+    """
+    Runs the decoder -> cursor pipeline for one Start-to-Stop run, driven by the GUI window's event loop
 
 
-def prompt_group(name, taken=()):
-    """Prompt the user to enter channel:unit pairs for a group"""
-    while True:
-        text = input(f"[Group {name}] Enter channel:unit pairs separated by commas (e.g. 3:1, 7:2):  ")
+    ====== Public Attributes ======
+
+        window:     ControlWindow that owns the Tk event loop
+
+    ====== Private Attributes ======
+
+        _decoder:   FiringRateDecoder for the current run (None when stopped)
+        _game:      Game cursor window for the current run (None when stopped)
+        _timer:     ID of the scheduled next loop iteration (None when stopped)
+        _last_ts:   time of the previous loop iteration
+
+    """
+
+    def __init__(self, window):
+        self.window = window
+
+        self._decoder = None
+        self._game = None
+        self._timer = None
+        self._last_ts = 0.0
+
+        window.on_start = self.start
+        window.on_stop = self.stop
+
+    def start(self, groups, direction_a):
+        """Connect to the OmniPlex Server, verify the channel/unit entries, open the cursor window, and start looping"""
+        self._decoder = FiringRateDecoder(groups, window_s=RATE_WINDOW_S)
 
         try:
-            pairs = parse_pairs(text)
-        except ValueError as e:
-            print(f"\tInvalid entry ({e}), please try again")
-            continue
+            print("Connecting to OmniPlex Server . . .")
+            self._decoder.connect()
 
-        overlap = [p for p in pairs if p in taken]
-        if overlap:
-            print(f"\t{overlap} already belongs to another group, please try again")
-            continue
+            print(f"Listening for {WARMUP_S:.0f} seconds to verify channel/unit entries . . .")
+            counts = self._decoder.warmup(WARMUP_S)
 
-        return pairs
+            for pair, n_spikes in counts.items():
+                if n_spikes == 0:
+                    print(f"\t[WARNING] No spikes detected from channel {pair[0]} / unit {pair[1]}")
 
+            self._game = Game(self.window.root, direction_a)
+            self._decoder.discard_backlog()
+        except Exception:
+            self.stop()
+            raise
 
-def prompt_direction():
-    """Prompt the user to enter the cursor movement direction for Group A"""
-    while True:
-        text = input("Enter the movement direction for Group A (up/down):  ").strip().lower()
+        self.window.keep_on_top(self._game.on_primary_display)
 
-        if text in ("u", "up"):
-            return "up"
-        if text in ("d", "down"):
-            return "down"
+        print("Running BCI program . . .")
 
-        print("\tPlease enter 'up' or 'down'")
+        self._last_ts = time.monotonic()
+        self._tick()
 
+    def _tick(self):
+        """Run one decode -> draw iteration, then schedule the next one"""
+        group_rates = self._decoder.update()
+        now_ts = time.monotonic()
 
-def clear_console_input():
-    """Discard any keys already waiting in the console input buffer"""
-    while msvcrt and msvcrt.kbhit():
-        msvcrt.getwch()
+        self._game.update(group_rates["A"], group_rates["B"], now_ts - self._last_ts)
+        self._last_ts = now_ts
 
+        if self._game.active:
+            self._timer = self.window.root.after(int(LOOP_SLEEP_S * 1000), self._tick)
+        else:
+            self.window.stop()
 
-def console_quit_requested():
-    """Return True if 'Q' or 'Esc' was pressed in the console window"""
-    while msvcrt and msvcrt.kbhit():
-        key = msvcrt.getwch()
+    def stop(self):
+        """Stop looping, close the cursor window, and disconnect from OmniPlex Server"""
+        if self._timer is not None:
+            self.window.root.after_cancel(self._timer)
+            self._timer = None
 
-        if key in ("\x00", "\xe0"):
-            msvcrt.getwch()
-        elif key.lower() == "q" or key == "\x1b":
-            return True
+        if self._game is not None:
+            self._game.close()
+            self._game = None
 
-    return False
+        if self._decoder is not None:
+            self._decoder.close()
+            self._decoder = None
+
+        self.window.keep_on_top(False)
+
+        print("BCI program stopped")
 
 
 def run():
     """Top-level function"""
-    groups = dict()
-    groups["A"] = prompt_group("A")
-    groups["B"] = prompt_group("B", taken=groups["A"])
+    window = ControlWindow()
+    Session(window)
 
-    direction_a = prompt_direction()
-    direction_b = "down" if direction_a == "up" else "up"
-    print(f"\tGroup A -> {direction_a.upper()}\n"
-          f"\tGroup B -> {direction_b.upper()}")
+    window.root.mainloop()
 
-    decoder = FiringRateDecoder(groups, window_s=RATE_WINDOW_S)
-    game = None
-
-    try:
-        print("Connecting to OmniPlex Server . . .")
-        decoder.connect()
-
-        print(f"Listening for {WARMUP_S:.0f} seconds to verify channel/unit entries . . .")
-        counts = decoder.warmup(WARMUP_S)
-        for pair, n_spikes in counts.items():
-            if n_spikes == 0:
-                print("[WARNING] No spikes detected from channel {} / unit {}".format(*pair))
-
-        game = Game(direction_a)
-        decoder.discard_backlog()
-
-        print("Running BCI program (Press Q or Esc to quit)")
-
-        clear_console_input()
-        last_ts = time.monotonic()
-
-        while game.active and not console_quit_requested():
-            group_rates = decoder.update()
-            now_ts = time.monotonic()
-
-            game.update(group_rates["A"], group_rates["B"], now_ts - last_ts)
-
-            last_ts = now_ts
-            time.sleep(LOOP_SLEEP_S)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        if game is not None:
-            game.close()
-
-        decoder.close()
-
-        print("Shut down cleanly")
+    print("Shut down cleanly")
 
 
 if __name__ == "__main__":

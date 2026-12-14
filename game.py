@@ -8,6 +8,7 @@ GAIN = 0.25             # screen heights per second at a relative difference of 
 
 MONITORINFOF_PRIMARY = 1    # Windows flag marking the primary display
 
+
 class MONITORINFOEXW(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.DWORD),
                ("rcMonitor", wintypes.RECT),
@@ -66,17 +67,16 @@ class Game:
     Borderless window covering one display, containing a horizontal bar whose vertical position
     is driven by the firing rates of Group A and Group B
 
-    Press Q or Escape (or close the window) to quit
-
 
     ====== Public Attributes ======
 
         active:             boolean flag used to control when the game is active
         direction_sign:     signed value that indicates which direction Group A moves the cursor
-        root:               Tk root window object
+        window:             Tk window (a child of the GUI window) that covers the chosen display
         canvas:             Tk canvas that fills the window and holds the cursor
         width:              width of the display the window is on (in pixels)
         height:             height of the display the window is on (in pixels)
+        on_primary_display: boolean flag that indicates whether the window is on the primary display
         y:                  vertical midline position of the cursor (in pixels)
         cursor:             canvas ID of the cursor rectangle object
 
@@ -86,40 +86,34 @@ class Game:
 
     """
 
-    def __init__(self, group_direction):
-        self.direction_sign = 1 if group_direction == "up" else -1      # +1 = up, -1 = down
+    def __init__(self, master, group_direction):
+        self.direction_sign = 1 if group_direction == "up" else -1
         self.active = True
 
-        self.root = tk.Tk()
-        self.root.configure(bg="black")
+        self.window = tk.Toplevel(master)
+        self.window.configure(bg="black")
 
         display = choose_display(list_displays()) or {"x": 0,
                                                       "y": 0,
-                                                      "width": self.root.winfo_screenwidth(),
-                                                      "height": self.root.winfo_screenheight()}
+                                                      "primary": True,
+                                                      "width": self.window.winfo_screenwidth(),
+                                                      "height": self.window.winfo_screenheight()}
         self.width, self.height = display["width"], display["height"]
+        self.on_primary_display = display["primary"]
 
-        self.root.overrideredirect(True)
-        self.root.geometry(f"{self.width}x{self.height}+{display['x']}+{display['y']}")
-        self.root.attributes("-topmost", True)
+        self.window.overrideredirect(True)
+        self.window.geometry(f"{self.width}x{self.height}+{display['x']}+{display['y']}")
+        self.window.attributes("-topmost", True)
 
-        for key in ("<Escape>", "<q>", "<Q>"):
-            self.root.bind(key, self._request_quit)
-        self.root.protocol("WM_DELETE_WINDOW", self._request_quit)
+        self.canvas = tk.Canvas(self.window, bg="black", highlightthickness=0)
 
-        self.canvas = tk.Canvas(self.root, bg="black", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
 
         self.y = self.height / 2.0      # vertical midline y-position of the cursor (in pixels)
         self.cursor = self.canvas.create_rectangle(0, 0, 0, 0, fill="white", outline="")
 
         self._draw()
-        self.root.update()
-        self.root.focus_force()
-
-    def _request_quit(self, event=None):
-        """Flip flag to stop the game"""
-        self.active = False
+        self.window.update_idletasks()
 
     def _draw(self):
         """Redraw the updated Tk window display"""
@@ -138,14 +132,12 @@ class Game:
 
         try:
             self._draw()
-            self.root.update_idletasks()
-            self.root.update()
         except tk.TclError:     # window was destroyed
             self.active = False
 
     def close(self):
         """Close the Tk window"""
         try:
-            self.root.destroy()
+            self.window.destroy()
         except tk.TclError:
             pass
