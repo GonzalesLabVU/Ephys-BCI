@@ -9,7 +9,7 @@ GAIN = 0.25             # screen heights per second at a relative difference of 
 MONITORINFOF_PRIMARY = 1    # Windows flag marking the primary display
 
 class MONITORINFOEXW(ctypes.Structure):
-    _fields = [("cbSize", wintypes.DWORD),
+    _fields_ = [("cbSize", wintypes.DWORD),
                ("rcMonitor", wintypes.RECT),
                ("rcWork", wintypes.RECT),
                ("dwFlags", wintypes.DWORD),
