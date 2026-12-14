@@ -3,7 +3,7 @@ import re
 import tkinter as tk
 from ctypes import wintypes
 
-BAR_HEIGHT_PX = 24      # fixed cursor bar height
+BAR_HEIGHT_PX = 48      # fixed cursor bar height
 GAIN = 0.25             # screen heights per second at a relative difference of 1 (tune during live recording)
 
 MONITORINFOF_PRIMARY = 1    # Windows flag marking the primary display
