@@ -99,7 +99,7 @@ class Game:
                                                       "height": self.root.winfo_screenheight()}
         self.width, self.height = display["width"], display["height"]
 
-        self.root.overridedirect(True)
+        self.root.overrideredirect(True)
         self.root.geometry(f"{self.width}x{self.height}+{display['x']}+{display['y']}")
         self.root.attributes("-topmost", True)
 
