@@ -63,8 +63,8 @@ def choose_display(displays):
 
 class Game:
     """
-    Full-screen window containing a horizontal bar whose vertical position is driven by 
-    the firing rates of Group A and Group B
+    Borderless window covering one display, containing a horizontal bar whose vertical position
+    is driven by the firing rates of Group A and Group B
 
     Press Q or Escape (or close the window) to quit
 
@@ -93,16 +93,15 @@ class Game:
         self.root = tk.Tk()
         self.root.configure(bg="black")
 
-        display = choose_display(list_displays())
-        if display:
-            self.root.geometry(f"{display['width']}x{display['height']}+{display['x']}+{display['y']}")
-            self.root.update()
-            self.width, self.height = display["width"], display["height"]
-        else:
-            self.width = self.root.winfo_screenwidth()
-            self.height = self.root.winfo_screenheight()
+        display = choose_display(list_displays()) or {"x": 0,
+                                                      "y": 0,
+                                                      "width": self.root.winfo_screenwidth(),
+                                                      "height": self.root.winfo_screenheight()}
+        self.width, self.height = display["width"], display["height"]
 
-        self.root.attributes("-fullscreen", True)
+        self.root.overridedirect(True)
+        self.root.geometry(f"{self.width}x{self.height}+{display['x']}+{display['y']}")
+        self.root.attributes("-topmost", True)
 
         for key in ("<Escape>", "<q>", "<Q>"):
             self.root.bind(key, self._request_quit)
