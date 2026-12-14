@@ -1,7 +1,64 @@
+import ctypes
+import re
 import tkinter as tk
+from ctypes import wintypes
 
-BAR_HEIGHT_PX = 24          # fixed cursor bar height
-GAIN = 0.25                 # screen heights per second at a relative difference of 1 (tune during live recording)
+BAR_HEIGHT_PX = 24      # fixed cursor bar height
+GAIN = 0.25             # screen heights per second at a relative difference of 1 (tune during live recording)
+
+MONITORINFOF_PRIMARY = 1    # Windows flag marking the primary display
+
+class MONITORINFOEXW(ctypes.Structure):
+    _fields = [("cbSize", wintypes.DWORD),
+               ("rcMonitor", wintypes.RECT),
+               ("rcWork", wintypes.RECT),
+               ("dwFlags", wintypes.DWORD),
+               ("szDevice", wintypes.WCHAR * 32)]
+
+
+def list_displays():
+    """Return one dict per active display (x, y, width, height, primary, number); empty list if not on Windows"""
+    try:
+        user32 = ctypes.WinDLL("user32")
+    except (AttributeError, OSError):
+        return []
+
+    displays = []
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                       ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    def collect(handle, hdc, rect, lparam):
+        info = MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(MONITORINFOEXW)
+
+        if user32.GetMonitorInfoW(handle, ctypes.byref(info)):
+            box = info.rcMonitor
+            digits = re.search(r"(\d+)$", info.szDevice)
+
+            displays.append({"x": box.left,
+                             "y": box.top,
+                             "width": box.right - box.left,
+                             "height": box.bottom - box.top,
+                             "primary": bool(info.dwFlags & MONITORINFOF_PRIMARY),
+                             "number": int(digits.group(1)) if digits else len(displays) + 1})
+
+        return True
+
+    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFOEXW)]
+    user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), callback_type, wintypes.LPARAM]
+    user32.EnumDisplayMonitors(None, None, callback_type(collect), 0)
+
+    return displays
+
+
+def choose_display(displays):
+    """Pick the highest-numbered non-primary display, or the primary display if it is the only one"""
+    if not displays:
+        return None
+
+    external = [d for d in displays if not d["primary"]]
+
+    return max(external, key=lambda d: d["number"]) if external else displays[0]
 
 
 class Game:
@@ -18,8 +75,8 @@ class Game:
         direction_sign:     signed value that indicates which direction Group A moves the cursor
         root:               Tk root window object
         canvas:             Tk canvas that fills the window and holds the cursor
-        width:              screen width (in pixels)
-        height:             screen height (in pixels)
+        width:              width of the display the window is on (in pixels)
+        height:             height of the display the window is on (in pixels)
         y:                  vertical midline position of the cursor (in pixels)
         cursor:             canvas ID of the cursor rectangle object
 
@@ -34,14 +91,23 @@ class Game:
         self.active = True
 
         self.root = tk.Tk()
-        self.root.attributes("-fullscreen", True)
         self.root.configure(bg="black")
+
+        display = choose_display(list_displays())
+        if display:
+            self.root.geometry(f"{display['width']}x{display['height']}+{display['x']}+{display['y']}")
+            self.root.update()
+            self.width, self.height = display["width"], display["height"]
+        else:
+            self.width = self.root.winfo_screenwidth()
+            self.height = self.root.winfo_screenheight()
+
+        self.root.attributes("-fullscreen", True)
+
         for key in ("<Escape>", "<q>", "<Q>"):
             self.root.bind(key, self._request_quit)
         self.root.protocol("WM_DELETE_WINDOW", self._request_quit)
 
-        self.width = self.root.winfo_screenwidth()
-        self.height = self.root.winfo_screenheight()
         self.canvas = tk.Canvas(self.root, bg="black", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
 
