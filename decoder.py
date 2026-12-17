@@ -1,3 +1,4 @@
+import math
 import time
 from collections import deque
 from pathlib import Path
@@ -10,6 +11,9 @@ from pyopxclient import (PyOPXClientAPI,
 # Folder containing OPXClient.dll / OPXClient64.dll, resolved relative to this file
 # so that the program will work regardless of which directory it is launched from
 DLL_DIR = Path(__file__).resolve().parent / "bin"
+
+ITEM_BUFFER_SIZE = 64   # number of recent spike timestamps kept for each channel:unit source
+ITEM_TAU_S = 0.25       # recency weighting (a spike's weight falls to ~37% of its starting value after this many seconds)
 
 
 class FiringRateDecoder:
@@ -31,6 +35,7 @@ class FiringRateDecoder:
 
         _pair_to_group:     dictionary that maps each (channel, unit) pair to the name of its group
         _spikes:            dictionary of deques holding the arrival times of each group's spikes inside the window
+        _item_spikes:       dictionary of fixed-size deques holding the most recent spike arrival times of each channel:unit pair
         _counts:            dictionary of the total number of spikes seen for each (channel, unit) pair
         _spike_sources:     set of the OmniPlex source IDs that are spike sources
         _warned_codes:      set of client error codes that were already reported (each is only printed once)
@@ -50,8 +55,9 @@ class FiringRateDecoder:
 
                 self._pair_to_group[pair] = name
 
-        self._spikes = {name: deque() for name in self.groups}      # arrival times of spikes in the window
-        self._counts = {pair: 0 for pair in self._pair_to_group}    # total spikes seen per pair
+        self._spikes = {name: deque() for name in self.groups}
+        self._item_spikes = {pair: deque(maxlen=ITEM_BUFFER_SIZE) for pair in self._pair_to_group}
+        self._counts = {pair: 0 for pair in self._pair_to_group}
         self._spike_sources = set()
         self._warned_codes = set()
         self._client = None
@@ -86,6 +92,9 @@ class FiringRateDecoder:
         for tstamps in self._spikes.values():
             tstamps.clear()
 
+        for tstamps in self._item_spikes.values():
+            tstamps.clear()
+
     def sleep(self, ms):
         """Wait up to 'ms' milliseconds, returning early if OmniPlex Server has new data"""
         if self._client is None:
@@ -112,6 +121,7 @@ class FiringRateDecoder:
 
             if group is not None:
                 self._spikes[group].append(now)
+                self._item_spikes[pair].append(now)
                 self._counts[pair] += 1
 
         cutoff = now - self.window_s
@@ -122,6 +132,17 @@ class FiringRateDecoder:
                 tstamps.popleft()
 
             rates[group] = len(tstamps) / (len(self.groups[group]) * self.window_s)
+
+        return rates
+
+    def item_rates(self):
+        """Return {(channel, unit): recency-weighted firing rate in Hz} for every selected pair"""
+        now = time.monotonic()
+        rates = {}
+
+        for pair, tstamps in self._item_spikes.items():
+            weighted_spikes = sum(math.exp((tstamp - now) / ITEM_TAU_S) for tstamp in tstamps)
+            rates[pair] = weighted_spikes / ITEM_TAU_S
 
         return rates
 

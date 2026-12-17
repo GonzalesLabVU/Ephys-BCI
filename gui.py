@@ -1,8 +1,10 @@
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox
+from histogram import GroupHistogram
 
-ROWS_PER_GROUP = 5      # number of channel/unit inputs for each group
+TABS = ("Setup", "Spikes")  # tab names from left-to-right
+ROWS_PER_GROUP = 5          # number of channel/unit inputs for each group
 
 
 def parse_channel(text):
@@ -50,6 +52,9 @@ class ControlWindow:
         _entries:           dictionary that maps each group name to its list of (channel Entry, unit Entry) rows
         _directions:        dictionary that maps each group name to the StringVar ("up" or "down") of its radio buttons
         _radio_buttons:     list of every direction radio button (so they can be locked while running)
+        _pages:             dictionary that maps each tab name to the Frame holding that tab's contents
+        _tab_name:          StringVar holding the name of the selected tab
+        _plots:             dictionary that maps each group name to its GroupHistogram on the 'Spikes' tab
         _bold_font:         bold font used for the group column headers
         _start_button:      Start button
         _stop_button:       Stop button
@@ -69,18 +74,52 @@ class ControlWindow:
         self._entries = {"A": [], "B": []}
         self._directions = {"A": tk.StringVar(value="up"), "B": tk.StringVar(value="down")}
         self._radio_buttons = []
+        self._pages = {}
+        self._tab_name = tk.StringVar(value=TABS[0])
+        self._plots = {}
 
         self._bold_font = tkfont.nametofont("TkDefaultFont").copy()
         self._bold_font.configure(weight="bold")
 
+        self._build_tabs()
         self._build_group_column("A", column=0)
         self._build_group_column("B", column=1)
         self._build_buttons()
+        self._build_spikes_page()
         self._center_on_primary_display()
+
+    def _build_tabs(self):
+        """Build the stacked tab pages and the row of tabs along the bottom of the window"""
+        page_area = tk.Frame(self.root)
+        page_area.grid(row=0, column=0)
+
+        tab_bar = tk.Frame(self.root)
+        tab_bar.grid(row=1, column=0, sticky="ew")
+
+        for column, name in enumerate(TABS):
+            page = tk.Frame(page_area)
+            page.grid(row=0, column=0, sticky="nsew")
+            self._pages[name] = page
+
+            tab_bar.columnconfigure(column, weight=1)
+            tk.Radiobutton(tab_bar, text=name, value=name, variable=self._tab_name, indicatoron=False,
+                           command=self._show_tab).grid(row=0, column=column, sticky="ew")
+
+        self._show_tab()
+
+    def _show_tab(self):
+        """Bring the selected tab's page to the front"""
+        self._pages[self._tab_name.get()].tkraise()
+
+    def _build_spikes_page(self):
+        """Build the 'Spikes' tab"""
+        for row, group in enumerate(("A", "B")):
+            self._plots[group] = GroupHistogram(self._pages['Spikes'], group)
+            self._plots[group].grid(row=row, column=0)
 
     def _build_group_column(self, group, column):
         """Build one group's header, input rows, and direction radio buttons"""
-        frame = tk.Frame(self.root, padx=15, pady=10)
+        frame = tk.Frame(self._pages['Setup'], padx=15, pady=10)
         frame.grid(row=0, column=column)
 
         tk.Label(frame, text=f"Group {group} Sources", font=self._bold_font).grid(row=0, column=0, columnspan=2, pady=(0, 5))
@@ -108,7 +147,7 @@ class ControlWindow:
 
     def _build_buttons(self):
         """Build the Start and Stop buttons at the bottom center of the window"""
-        frame = tk.Frame(self.root, pady=10)
+        frame = tk.Frame(self._pages['Setup'], pady=10)
         frame.grid(row=1, column=0, columnspan=2)
 
         self._start_button = tk.Button(frame, text="\u25B6 Start", fg="green", width=10, command=self._start)
@@ -206,3 +245,22 @@ class ControlWindow:
 
         if on_top:
             self.root.lift()
+
+    def spikes_tab_visible(self):
+        """Return True if the 'Spikes' tab is the one currently shown"""
+        return self._tab_name.get() == "Spikes"
+
+    def set_spike_items(self, groups):
+        """Show one bar on the 'Spikes' tab for each spike source"""
+        for group, plot in self._plots.items():
+            plot.set_items(groups[group])
+
+    def update_spike_plots(self, item_rates, group_rates):
+        """Update the 'Spikes' tab"""
+        for group, plot in self._plots.items():
+            plot.update_rates(item_rates, group_rates[group])
+
+    def clear_spike_plots(self):
+        """Remove the bars from the 'Spikes' tab histograms"""
+        for plot in self._plots.values():
+            plot.set_items([])
