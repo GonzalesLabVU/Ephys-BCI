@@ -7,7 +7,7 @@ from gui import ControlWindow
 
 RATE_WINDOW_S = 0.5     # trailing window duration used to count spikes
 WARMUP_S = 2.0          # initial listen period used to catch wrong channel/unit entries
-LOOP_SLEEP_S = 0.02     # pause between decode/draw iterations
+LOOP_SLEEP_S = 0.001    # pause between decode/draw iterations
 PLOT_INTERVAL_S = 0.1   # time between plot redraws
 
 

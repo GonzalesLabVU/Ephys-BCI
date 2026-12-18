@@ -11,7 +11,7 @@ from histogram import (PLOT_WIDTH,
                        Y_TICKS,
                        GROUP_COLORS)
 
-GROUP_BUFFER_SIZE = 500
+GROUP_BUFFER_SIZE = 2500
 X_TICKS = tuple(range(0, GROUP_BUFFER_SIZE + 1, GROUP_BUFFER_SIZE // 5))
 LINE_WIDTH = 2
 LEGEND_LINE_LENGTH = 18
