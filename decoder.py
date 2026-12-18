@@ -12,8 +12,8 @@ from pyopxclient import (PyOPXClientAPI,
 # so that the program will work regardless of which directory it is launched from
 DLL_DIR = Path(__file__).resolve().parent / "bin"
 
-ITEM_BUFFER_SIZE = 64   # number of recent spike timestamps kept for each channel:unit source
-ITEM_TAU_S = 0.25       # recency weighting (a spike's weight falls to ~37% of its starting value after this many seconds)
+ITEM_BUFFER_SIZE = 64  # number of recent spike timestamps kept for each channel:unit source
+ITEM_TAU_S = 0.25        # a spike's weight falls to ~37% of its starting value after this many seconds
 
 
 class FiringRateDecoder:

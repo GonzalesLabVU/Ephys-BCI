@@ -8,7 +8,7 @@ from gui import ControlWindow
 RATE_WINDOW_S = 0.5     # trailing window duration used to count spikes
 WARMUP_S = 2.0          # initial listen period used to catch wrong channel/unit entries
 LOOP_SLEEP_S = 0.02     # pause between decode/draw iterations
-PLOT_INTERVAL_S = 0.1    # time between plot redraws
+PLOT_INTERVAL_S = 0.1   # time between plot redraws
 
 
 class Session:
@@ -59,7 +59,7 @@ class Session:
 
             self._game = Game(self.window.root, direction_a)
             self._decoder.discard_backlog()
-            self.window.set_spike_items(groups)
+            self.window.set_source_items(groups)
         except Exception:
             self.stop()
             raise
@@ -79,8 +79,14 @@ class Session:
         self._game.update(group_rates["A"], group_rates["B"], now_ts - self._last_ts)
         self._last_ts = now_ts
 
-        if now_ts - self._last_plot_ts >= PLOT_INTERVAL_S and self.window.spikes_tab_visible():
-            self.window.update_spike_plots(self._decoder.item_rates(), group_rates)
+        self.window.append_group_rates(group_rates)
+
+        if now_ts - self._last_plot_ts >= PLOT_INTERVAL_S:
+            if self.window.sources_tab_visible():
+                self.window.update_source_plots(self._decoder.item_rates(), group_rates)
+            elif self.window.groups_tab_visible():
+                self.window.update_group_plot()
+
             self._last_plot_ts = now_ts
 
         if self._game.active:
@@ -102,7 +108,7 @@ class Session:
             self._decoder.close()
             self._decoder = None
 
-        self.window.clear_spike_plots()
+        self.window.clear_plots()
         self.window.keep_on_top(False)
 
         print("BCI program stopped")

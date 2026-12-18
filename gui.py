@@ -2,9 +2,10 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox
 from histogram import GroupHistogram
+from lineplot import GroupLinePlot
 
-TABS = ("Setup", "Spikes")  # tab names from left-to-right
-ROWS_PER_GROUP = 5          # number of channel/unit inputs for each group
+TABS = ("Setup", "Sources", "Groups")
+SOURCES_PER_GROUP = 5
 
 
 def parse_channel(text):
@@ -54,7 +55,8 @@ class ControlWindow:
         _radio_buttons:     list of every direction radio button (so they can be locked while running)
         _pages:             dictionary that maps each tab name to the Frame holding that tab's contents
         _tab_name:          StringVar holding the name of the selected tab
-        _plots:             dictionary that maps each group name to its GroupHistogram on the 'Spikes' tab
+        _source_plots:      dictionary that maps each group name to its GroupHistogram on the 'Sources' tab
+        _group_plot:        GroupLinePlot on the 'Groups' tab
         _bold_font:         bold font used for the group column headers
         _start_button:      Start button
         _stop_button:       Stop button
@@ -76,7 +78,8 @@ class ControlWindow:
         self._radio_buttons = []
         self._pages = {}
         self._tab_name = tk.StringVar(value=TABS[0])
-        self._plots = {}
+        self._source_plots = {}
+        self._group_plot = None
 
         self._bold_font = tkfont.nametofont("TkDefaultFont").copy()
         self._bold_font.configure(weight="bold")
@@ -85,7 +88,8 @@ class ControlWindow:
         self._build_group_column("A", column=0)
         self._build_group_column("B", column=1)
         self._build_buttons()
-        self._build_spikes_page()
+        self._build_sources_page()
+        self._build_groups_page()
         self._center_on_primary_display()
 
     def _build_tabs(self):
@@ -111,11 +115,16 @@ class ControlWindow:
         """Bring the selected tab's page to the front"""
         self._pages[self._tab_name.get()].tkraise()
 
-    def _build_spikes_page(self):
-        """Build the 'Spikes' tab"""
+    def _build_sources_page(self):
+        """Build the 'Sources' tab"""
         for row, group in enumerate(("A", "B")):
-            self._plots[group] = GroupHistogram(self._pages['Spikes'], group)
-            self._plots[group].grid(row=row, column=0)
+            self._source_plots[group] = GroupHistogram(self._pages['Sources'], group)
+            self._source_plots[group].grid(row=row, column=0)
+
+    def _build_groups_page(self):
+        """Build the 'Groups' tab"""
+        self._group_plot = GroupLinePlot(self._pages['Groups'])
+        self._group_plot.grid(row=0, column=0)
 
     def _build_group_column(self, group, column):
         """Build one group's header, input rows, and direction radio buttons"""
@@ -126,7 +135,7 @@ class ControlWindow:
         tk.Label(frame, text="Channel").grid(row=1, column=0)
         tk.Label(frame, text="Unit").grid(row=1, column=1)
 
-        for row in range(ROWS_PER_GROUP):
+        for row in range(SOURCES_PER_GROUP):
             channel_entry = tk.Entry(frame, width=8, justify="center")
             unit_entry = tk.Entry(frame, width=8, justify="center")
 
@@ -136,7 +145,7 @@ class ControlWindow:
             self._entries[group].append((channel_entry, unit_entry))
 
         radio_frame = tk.Frame(frame)
-        radio_frame.grid(row=ROWS_PER_GROUP+2, column=0, columnspan=2, pady=(10, 0))
+        radio_frame.grid(row=SOURCES_PER_GROUP+2, column=0, columnspan=2, pady=(10, 0))
 
         for direction in ("up", "down"):
             button = tk.Radiobutton(radio_frame, text=direction, value=direction, variable=self._directions[group],
@@ -246,21 +255,35 @@ class ControlWindow:
         if on_top:
             self.root.lift()
 
-    def spikes_tab_visible(self):
-        """Return True if the 'Spikes' tab is the one currently shown"""
-        return self._tab_name.get() == "Spikes"
+    def sources_tab_visible(self):
+        """Return True if the 'Sources' tab is the one currently shown"""
+        return self._tab_name.get() == "Sources"
 
-    def set_spike_items(self, groups):
-        """Show one bar on the 'Spikes' tab for each spike source"""
-        for group, plot in self._plots.items():
+    def groups_tab_visible(self):
+        """Return True if the 'Groups' tab is the one currently shown"""
+        return self._tab_name.get() == "Groups"
+
+    def set_source_items(self, groups):
+        """Show one bar on the 'Sources' tab for each spike source"""
+        for group, plot in self._source_plots.items():
             plot.set_items(groups[group])
 
-    def update_spike_plots(self, item_rates, group_rates):
-        """Update the 'Spikes' tab"""
-        for group, plot in self._plots.items():
+    def update_source_plots(self, item_rates, group_rates):
+        """Update the 'Sources' tab"""
+        for group, plot in self._source_plots.items():
             plot.update_rates(item_rates, group_rates[group])
 
-    def clear_spike_plots(self):
-        """Remove the bars from the 'Spikes' tab histograms"""
-        for plot in self._plots.values():
+    def append_group_rates(self, group_rates):
+        """Add the newest group rates to the buffers behind the 'Groups' tab"""
+        self._group_plot.append(group_rates)
+
+    def update_group_plot(self):
+        """Update the 'Groups' tab"""
+        self._group_plot.redraw()
+
+    def clear_plots(self):
+        """Remove the bars from the 'Sources' tab histograms and empty the 'Groups' tab buffers"""
+        for plot in self._source_plots.values():
             plot.set_items([])
+
+        self._group_plot.clear()
